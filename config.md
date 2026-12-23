@@ -33,10 +33,11 @@ OptiPrune resolves configuration from the directory passed to `--rootDir` (or th
 | --- | --- | --- |
 | 1 | `optiprune.json` | Strict JSON; highest priority. |
 | 2 | `optiprune.jsonc` | JSONC with comments and trailing commas. |
-| 3 | `optiprune.config.ts` | Loaded through Jiti; use a default export. |
-| 4 | `optiprune.config.js` | Loaded as JavaScript with a default export. |
-| 5 | `optiprune.config.mjs` | Loaded as ESM JavaScript with a default export. |
-| 6 | `package.json` | Uses the top-level `optiprune` object as a fallback. |
+| 3 | `optiprune.config.json` | Standard JSON configuration. |
+| 4 | `optiprune.config.ts` | Loaded through Jiti; use a default export. |
+| 5 | `optiprune.config.js` | Loaded as JavaScript with a default export. |
+| 6 | `optiprune.config.mjs` | Loaded as ESM JavaScript with a default export. |
+| 7 | `package.json` | Uses the top-level `optiprune` object as a fallback. |
 
 ### Recommended `optiprune.config.ts`
 
@@ -115,9 +116,11 @@ Configures the automatic removal of dead code. Can be a boolean or an object for
 }
 ```
 
-- **confidence**: Minimum confidence to apply a fix (`high`, `medium+`, `low+`, `all`).
+- **confidence**: Minimum confidence to apply a fix (`high`, `medium+`, `low+`, `low`, `all`).
 
 - **rules**: Specific rules or categories (`exports`, `files`, `dependencies`, `devDependencies`, `conditions`, `json`) to fix. The `json` rule only rewrites safely recoverable `package.json` syntax such as comments, trailing commas, missing commas, and missing closing delimiters. Ambiguous or unsafe forms remain unchanged and are reported with a location and reason.
+
+- **force**: Allow selected fixes when the source edit would otherwise be considered unsafe.
 
 - **dryRun**: If true, logs what would be fixed without modifying files.
 
@@ -155,10 +158,11 @@ The CLI equivalent is repeatable and accepts short names without the suffix: `--
 
 | Option | Type | Default | Purpose |
 | --- | --- | --- | --- |
-| smtTimeoutMs | number | 10000 | SMT solver execution cap (in milliseconds) per proof path. |
-| isolateMemoryLimitMb | number | 128 | Memory ceiling (in MB) allocated to V8 worker isolates. |
-| enableConcolicProof | boolean | false | Enables concolic analysis to prove dead execution paths. |
+| smtTimeoutMs | number | 100 | SMT solver execution cap (in milliseconds) per proof path. |
+| isolateMemoryLimitMb | number | 16 | Memory ceiling (in MB) allocated to V8 worker isolates. |
+| enableConcolicProof | boolean | true | Enables concolic analysis to prove dead execution paths. |
 | skip3 | boolean | false | Bypasses Analysis Layer 3. |
+| skipSmt | boolean | false | Disables SMT / Layer 3 checks and suppresses impossible-condition findings. |
 | skip4 | boolean | false | Bypasses Analysis Layer 4. |
 
 ---
