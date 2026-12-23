@@ -63,7 +63,7 @@ function getGlobalConfigDir(): string {
   const home = os.homedir();
   const dir = process.platform === "win32"
     ? path.join(process.env.APPDATA || path.join(home, "AppData", "Roaming"), "optiprune")
-    : path.join(home, ".config", "optiprune");
+    : path.join(process.env.XDG_CONFIG_HOME || path.join(home, ".config"), "optiprune");
   if (!fs.existsSync(dir)) fs.mkdirSync(dir, { recursive: true });
   return dir;
 }
