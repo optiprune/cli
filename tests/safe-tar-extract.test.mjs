@@ -4,9 +4,8 @@ import os from "node:os";
 import path from "node:path";
 import { gzipSync } from "node:zlib";
 import test from "node:test";
-import { fileURLToPath } from "node:url";
 
-const extractTarGz = (await import(fileURLToPath(new URL("../dist/safe-tar-extract.js", import.meta.url)))).extractTarGz;
+const extractTarGz = (await import(new URL("../dist/safe-tar-extract.js", import.meta.url).href)).extractTarGz;
 
 function makeTar(entries) {
   const blocks = [];

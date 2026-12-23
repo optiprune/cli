@@ -1,8 +1,7 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import { fileURLToPath } from "node:url";
 
-const { selectHighestCompatibleVersion } = await import(fileURLToPath(new URL("../dist/version-range.js", import.meta.url)));
+const { selectHighestCompatibleVersion } = await import(new URL("../dist/version-range.js", import.meta.url).href);
 
 test("selects the highest compatible stable version from registry versions", () => {
   assert.equal(
