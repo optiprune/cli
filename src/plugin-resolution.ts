@@ -22,11 +22,17 @@ export function canonicalPluginName(fileStem: string): string {
   return PLUGIN_NAME_BY_FILE_STEM[fileStem] ?? fileStem;
 }
 
+function stripComments(source: string): string {
+  return source.replace(
+    /("(?:\\.|[^"\\])*"|'(?:\\.|[^'\\])*')|\/\*[\s\S]*?\*\/|\/\/[^\n]*/g,
+    (_match, quoted) => quoted ?? "",
+  );
+}
+
 function exportedPluginName(pluginPath: string, fileStem: string): string {
   try {
-    const source = fs.readFileSync(pluginPath, "utf8");
-    const names = [...source.matchAll(/\bname:\s*["']([^"']*-plugin)["']/g)];
-    const match = names.at(-1)?.[1];
+    const source = stripComments(fs.readFileSync(pluginPath, "utf8"));
+    const match = /\bname:\s*["']([^"']*-plugin)["']/.exec(source)?.[1];
     if (match) return match;
   } catch {
     // Keep compatibility aliases when source inspection is unavailable.
@@ -65,7 +71,7 @@ export function discoverPluginNames(): string[] {
     const corePackage = require.resolve("@optiprune/core/package.json");
     const pluginDir = path.join(path.dirname(corePackage), "dist", "plugins");
     return fs.readdirSync(pluginDir)
-      .filter((file) => /(?:-plugin|plugin)\.(?:c?m?js|ts)$/.test(file) && file !== "object-member-plugin.js")
+      .filter((file) => /(?:-plugin|plugin)\.(?:c?m?js|ts)$/.test(file) && !file.endsWith(".d.ts") && !/^object-member-plugin\./.test(file))
       .map((file) => file.replace(/\.(?:c?m?js|ts)$/, ""))
       .sort();
   } catch {
@@ -81,7 +87,11 @@ function discoverPluginCanonicalNames(available: string[]): Map<string, string> 
     const pluginDir = path.join(path.dirname(corePackage), "dist", "plugins");
     const files = fs.readdirSync(pluginDir);
     for (const fileStem of available) {
-      const file = files.find((candidate) => candidate.startsWith(`${fileStem}.`));
+      const file =
+        files.find((candidate) => candidate === `${fileStem}.js`) ??
+        files.find((candidate) => candidate === `${fileStem}.mjs`) ??
+        files.find((candidate) => candidate === `${fileStem}.cjs`) ??
+        files.find((candidate) => candidate === `${fileStem}.ts`);
       result.set(fileStem, file ? exportedPluginName(path.join(pluginDir, file), fileStem) : canonicalPluginName(fileStem));
     }
   } catch {

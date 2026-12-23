@@ -13,11 +13,8 @@ import { selectHighestCompatibleVersion } from "./version-range.js";
 import { assertPluginsExist } from "./plugin-resolution.js";
 import { readConfigDocument, writeConfigDocument } from "./config-document.js";
 
-// @ts-ignore
 import { analyze, shouldFail, exportCache, importCache, loadConfig, mergeConfig, DEFAULT_CONFIG } from "@optiprune/core";
-// @ts-ignore
 import { formatTerminal, formatSarif } from "@optiprune/core/reporters";
-// @ts-ignore
 import type { AnalyzerOptions, AnalysisReport, FixConfig, Config, ResolvedOptions } from "@optiprune/core/types";
 
 /* --- ANSI Colors --- */
@@ -66,7 +63,7 @@ function getGlobalConfigDir(): string {
   const home = os.homedir();
   const dir = process.platform === "win32"
     ? path.join(process.env.APPDATA || path.join(home, "AppData", "Roaming"), "optiprune")
-    : path.join(home, ".config", "optiprune");
+    : path.join(process.env.XDG_CONFIG_HOME || path.join(home, ".config"), "optiprune");
   if (!fs.existsSync(dir)) fs.mkdirSync(dir, { recursive: true });
   return dir;
 }
@@ -217,9 +214,7 @@ async function handleUpdate(target: "core" | "cli", rootDir: string) {
     await extractTarGz(tarball, installTarget);
     console.log(`${green("✔")} Successfully updated ${bold(pkgName)} to version ${meta.version}\n`);
   } catch (err: any) {
-    const message = err?.code === "ENOENT"
-      ? "pnpm is required for updates but was not found in PATH. Install pnpm and retry."
-      : (err?.message ?? err);
+    const message = err?.message ?? err;
     console.error(`${yellow("!")} Update failed: ${message}\n`);
     process.exitCode = 1;
   }
@@ -514,6 +509,7 @@ async function runConfigViewer(scope: "global" | "local", rootDir: string) {
       }
 
       const pageCount = keys.slice(currentPage * PAGE_SIZE, (currentPage + 1) * PAGE_SIZE).length;
+      if (pageCount === 0) return;
 
       if (key.name === "up") {
         selectedIndex = (selectedIndex - 1 + pageCount) % pageCount;
@@ -534,6 +530,7 @@ async function runConfigViewer(scope: "global" | "local", rootDir: string) {
           render();
         }
       } else if (key.name === "d") {
+        if (!document.writable) return;
         const pageKeys = keys.slice(currentPage * PAGE_SIZE, (currentPage + 1) * PAGE_SIZE);
         const activeKey = pageKeys[selectedIndex];
         if (activeKey) {
@@ -542,6 +539,7 @@ async function runConfigViewer(scope: "global" | "local", rootDir: string) {
           render();
         }
       } else if (key.name === "return") {
+        if (!document.writable) return;
         const pageKeys = keys.slice(currentPage * PAGE_SIZE, (currentPage + 1) * PAGE_SIZE);
         const activeKey = pageKeys[selectedIndex];
         if (!activeKey) return;
@@ -577,18 +575,20 @@ async function runConfigViewer(scope: "global" | "local", rootDir: string) {
         const rawInput = await promptUser(`> `);
         if (rawInput === "undefined") {
           delete currentConfig[activeKey];
+          writeConfigDocument(filePath, document, activeKey, undefined);
         } else if (rawInput.trim().length > 0) {
           const parsed = parseEditorValue(rawInput, propSchema);
           if (!parsed.ok) {
             console.error(`Invalid value: ${parsed.error}`);
+            await promptUser(dim("Press Enter to continue... "));
             setupRawMode();
             render();
             return;
           }
           currentConfig[activeKey] = parsed.value;
+          writeConfigDocument(filePath, document, activeKey, currentConfig[activeKey]);
         }
 
-        writeConfigDocument(filePath, document, activeKey, currentConfig[activeKey]);
         setupRawMode();
         render();
       }
@@ -658,7 +658,11 @@ function normalizeVariadicFlags(args: string[], variadicNames: string[]): string
         result.push(arg);
       }
     } else if (currentFlag) {
-      result.push(`${currentFlag}=${arg}`);
+      if (currentFlag.startsWith("--")) {
+        result.push(`${currentFlag}=${arg}`);
+      } else {
+        result.push(currentFlag, arg);
+      }
       currentFlagHasValue = true;
     } else {
       result.push(arg);
@@ -669,6 +673,38 @@ function normalizeVariadicFlags(args: string[], variadicNames: string[]): string
 }
 
 async function runAnalyze(args: string[]) {
+  if (args.includes("-h") || args.includes("--help")) {
+    console.log(
+      "Usage: optiprune analyze [options]\n\n" +
+      "  -r, --rootDir <path>          Project root directory\n" +
+      "  -e, --entry <patterns...>     Entry-point files or globs\n" +
+      "  -x, --extensions <exts...>    File extensions to analyze\n" +
+      "  -i, --ignore <patterns...>    Glob patterns to ignore\n" +
+      "  --no-report-unused-exports    Disable unused-export reporting\n" +
+      "  --no-conventional-entries     Exclude conventional entry points\n" +
+      "  --include-entry-exports       Report unused exports in entry files\n" +
+      "  --include-entry-members       Report unused members in entry files\n" +
+      "  --cycles                      Print detected dependency cycles\n" +
+      "  --ignore-tests                Ignore test files and fixtures\n" +
+      "  --ignore-unknown-import       Suppress unknown dynamic import findings\n" +
+      "  --fail-on <level>             high | medium | low | info | none\n" +
+      "  --json                        Output JSON report\n" +
+      "  --sarif                       Output SARIF report\n" +
+      "  --skip <layers...>            Skip layers: 3, 4, or smt\n" +
+      "  -v, --verbose                 Print verbose diagnostics\n" +
+      "  --fix <rules...>              files, exports, dependencies, devDependencies, conditions, json\n" +
+      "  --fix-json                    Shorthand for --fix json\n" +
+      "  --plugins <names...>          Force-enable built-in plugins\n" +
+      "  --confidence <level>          high | medium+ | low+ | all\n" +
+      "  --force                       Allow unsafe fixes\n" +
+      "  --dry-run                     Preview fixes without writing\n" +
+      "  --cache-from <path>           Import cache before analysis\n" +
+      "  --cache-to <path>             Export cache after analysis\n" +
+      "  --stop-new-cache-on-update    Reuse cache across Core/plugin updates\n" +
+      "  -h, --help                    Show this help"
+    );
+    return;
+  }
   const normalizedArgs = normalizeVariadicFlags(args, ["entry", "e", "extensions", "x", "ignore", "i", "skip", "fix", "plugins"]);
   const { values } = parseArgs({
     args: normalizedArgs,
@@ -717,7 +753,18 @@ async function runAnalyze(args: string[]) {
   };
 
   const targetRootDir = path.resolve((values.rootDir as string | undefined) ?? process.cwd());
-  const globalConfig = fs.existsSync(getGlobalConfigPath()) ? JSON.parse(fs.readFileSync(getGlobalConfigPath(), "utf-8")) : {};
+  let globalConfig: Record<string, any> = {};
+  const globalConfigPath = getGlobalConfigPath();
+  if (fs.existsSync(globalConfigPath)) {
+    try {
+      const parsed = JSON.parse(fs.readFileSync(globalConfigPath, "utf-8"));
+      if (parsed && typeof parsed === "object" && !Array.isArray(parsed)) {
+        globalConfig = parsed;
+      }
+    } catch {
+      console.error(`${yellow("!")} Ignoring malformed global config at ${globalConfigPath}`);
+    }
+  }
   const fileConfig: Config = typeof loadConfig === "function" ? await loadConfig(targetRootDir) : {};
   
   let fixOption: boolean | FixConfig | undefined = undefined;
@@ -796,7 +843,8 @@ async function runAnalyze(args: string[]) {
     ...(isCliOverride("ignore-unknown-import") && { ignoreUnknownImport: Boolean(values["ignore-unknown-import"]) }),
     ...(isCliOverride("fail-on") && values["fail-on"] && { failOn: values["fail-on"] as any }),
     ...(isCliOverride("json") && { json: Boolean(values.json) }),
-    ...(isCliOverride("skip") && { layers: skipLayers as any }),
+    ...(isCliOverride("sarif") && values.sarif && { output: "sarif" as const }),
+    ...(isCliOverride("skip") && { layers: skipLayers }),
     ...(isCliOverride("verbose", "v") && { verbose: Boolean(values.verbose) }),
     ...(isCliOverride("plugins") && {
       plugins: {
@@ -848,7 +896,7 @@ async function runAnalyze(args: string[]) {
 
   const failTarget = ((finalConfig.failOn ?? (values["fail-on"] as string | undefined) ?? "high")) as any;
   if (shouldFail(report, failTarget)) {
-    process.exit(1);
+    process.exitCode = 1;
   }
 }
 
@@ -906,9 +954,11 @@ async function main() {
     return;
   }
 
-  if (rawArgs.includes("-h") || rawArgs.includes("--help")) {
-    console.log("OptiPrune — choose an action from the menu.\n\n  prune        Analyze this project\n  config       Edit global or local configuration\n  update       Install the newest version allowed by package.json\n  help         Show this help\n\nUse `optiprune analyze --help` for analysis options. In CI, use `optiprune analyze` explicitly.");
-    return;
+  if (rawArgs.length === 0 || (rawArgs[0] === "-h" || rawArgs[0] === "--help")) {
+    if (rawArgs[0] === "-h" || rawArgs[0] === "--help") {
+      console.log("OptiPrune — choose an action from the menu.\n\n  prune        Analyze this project\n  config       Edit global or local configuration\n  update       Install the newest version allowed by package.json\n  help         Show this help\n\nUse `optiprune analyze --help` for analysis options. In CI, use `optiprune analyze` explicitly.");
+      return;
+    }
   }
 
   if (rawArgs.length > 0) {
